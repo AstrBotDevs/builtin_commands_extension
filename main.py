@@ -32,7 +32,9 @@ class Main(star.Star):
         self.conversation_c = ConversationCommands(self.context)
         self.llm_c = LLMCommands(self.context)
         self.persona_c = PersonaCommands(self.context)
-        self.plugin_c = PluginCommands(self.context)
+        # Handler descriptions in /plugin help are localized by comparing the
+        # target plugin's module path with this module.
+        self.plugin_c = PluginCommands(self.context, module_path=type(self).__module__)
         self.provider_c = ProviderCommands(self.context)
 
     async def terminate(self) -> None:

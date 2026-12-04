@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 from astrbot.api import star
 from astrbot.api.event import AstrMessageEvent, MessageEventResult
 
+from ..i18n import get_locale, translate
 from ._compat import (
     get_profile_default_persona_name,
     get_session_overrides,
@@ -72,13 +73,18 @@ class PersonaCommands:
     ) -> None:
         raw_args = self._extract_raw_args(message, args)
         umo = message.unified_msg_origin
+        locale = await get_locale(self.context, umo)
 
-        curr_persona_name = "无"
+        curr_persona_name = translate("none_value", locale)
         cid = await self.context.conversation_manager.get_curr_conversation_id(umo)
         default_persona_name = await get_profile_default_persona_name(
             self.context,
             umo=umo,
         )
+        # _compat.get_profile_default_persona_name returns this sentinel when no
+        # default persona is configured.
+        if default_persona_name == "无":
+            default_persona_name = translate("none_value", locale)
         force_applied_persona_id = None
         provider_settings = self.context.get_config(umo=umo).get(
             "provider_settings",
@@ -87,7 +93,7 @@ class PersonaCommands:
         platform_name = message.get_platform_name()
         session_override_supported = has_session_overrides()
 
-        curr_cid_title = "无"
+        curr_cid_title = translate("none_value", locale)
         conv_persona_id: str | None = None
         if cid:
             conv = await self.context.conversation_manager.get_conversation(
@@ -99,14 +105,16 @@ class PersonaCommands:
                 if not session_override_supported:
                     message.set_result(
                         MessageEventResult().message(
-                            "当前对话不存在，请先使用 /new 新建一个对话。",
+                            translate("persona.conversation_missing", locale),
                         ),
                     )
                     return
                 cid = None
             else:
                 conv_persona_id = conv.persona_id
-                curr_cid_title = conv.title if conv.title else "新对话"
+                curr_cid_title = (
+                    conv.title if conv.title else translate("conv.new_title", locale)
+                )
                 curr_cid_title += f"({cid[:4]})"
 
         if cid or session_override_supported:
@@ -125,48 +133,52 @@ class PersonaCommands:
             )
 
             if persona_id == "[%None]":
-                curr_persona_name = "无"
+                curr_persona_name = translate("none_value", locale)
             elif persona_id:
                 curr_persona_name = persona_id
 
             if force_applied_persona_id:
-                curr_persona_name = f"{curr_persona_name} (自定义规则)"
+                curr_persona_name = translate(
+                    "persona.name_custom", locale, name=curr_persona_name
+                )
             elif is_session_override_model:
                 overrides = await get_session_overrides(umo)
                 if (
                     "agent.config.persona.persona_id" in overrides
                     or "agent.config.persona_id" in overrides
                 ):
-                    curr_persona_name = f"{curr_persona_name} (会话覆盖)"
+                    curr_persona_name = translate(
+                        "persona.name_override", locale, name=curr_persona_name
+                    )
         else:
             is_session_override_model = False
 
         if not raw_args:
             inherit_line = (
-                "\n- 恢复继承默认人格: `/persona --inherit`"
+                translate("persona.inherit_line", locale)
                 if session_override_supported
                 else ""
             )
             current_label = (
-                f"当前会话的人格情景: {curr_persona_name}"
+                translate("persona.current_session", locale, name=curr_persona_name)
                 if is_session_override_model
-                else f"当前对话 {curr_cid_title} 的人格情景: {curr_persona_name}"
+                else translate(
+                    "persona.current_conversation",
+                    locale,
+                    title=curr_cid_title,
+                    name=curr_persona_name,
+                )
             )
             message.set_result(
                 MessageEventResult()
                 .message(
-                    f"""[Persona]
-
-- 人格情景列表: `/persona list`
-- 设置人格情景: `/persona 人格`
-- 人格情景详细信息: `/persona view 人格`
-- 取消人格: `/persona unset`{inherit_line}
-
-默认人格情景: {default_persona_name}
-{current_label}
-
-配置人格情景请前往管理面板-扩展功能-人格
-""",
+                    translate(
+                        "persona.help",
+                        locale,
+                        inherit_line=inherit_line,
+                        default_persona=default_persona_name,
+                        current_label=current_label,
+                    ),
                 )
                 .use_t2i(False),
             )
@@ -179,7 +191,7 @@ class PersonaCommands:
             folder_tree = await self.context.persona_manager.get_folder_tree()
             all_personas = self.context.persona_manager.personas
 
-            lines = ["📂 人格列表：\n"]
+            lines = [translate("persona.list_header", locale)]
 
             tree_lines = self._build_tree_output(folder_tree, all_personas)
             lines.extend(tree_lines)
@@ -192,26 +204,34 @@ class PersonaCommands:
                     lines.append(f"👤 {persona.persona_id}")
 
             total_count = len(all_personas)
-            lines.append(f"\n共 {total_count} 个人格")
-            lines.append("\n*使用 `/persona <人格名>` 设置人格")
-            lines.append("*使用 `/persona view <人格名>` 查看详细信息")
+            lines.append(translate("persona.list_count", locale, count=total_count))
+            lines.append(translate("persona.list_tip_set", locale))
+            lines.append(translate("persona.list_tip_view", locale))
 
             msg = "\n".join(lines)
             message.set_result(MessageEventResult().message(msg).use_t2i(False))
         elif subcmd == "view":
             if not rest:
-                message.set_result(MessageEventResult().message("请输入人格情景名"))
+                message.set_result(
+                    MessageEventResult().message(
+                        translate("persona.view_usage", locale)
+                    )
+                )
                 return
             persona = lookup_persona_v3(self.context, rest)
             if persona:
-                msg = f"人格{rest}的详细信息：\n{persona['prompt']}\n"
+                msg = translate(
+                    "persona.view_detail", locale, name=rest, prompt=persona["prompt"]
+                )
             else:
-                msg = f"人格{rest}不存在"
+                msg = translate("persona.view_missing", locale, name=rest)
             message.set_result(MessageEventResult().message(msg))
         elif raw_args == "unset":
             if not cid and not session_override_supported:
                 message.set_result(
-                    MessageEventResult().message("当前没有对话，无法取消人格。"),
+                    MessageEventResult().message(
+                        translate("persona.unset_no_conversation", locale)
+                    ),
                 )
                 return
             await update_conversation_persona_compat(
@@ -220,11 +240,15 @@ class PersonaCommands:
                 "[%None]",
                 conversation_id=cid,
             )
-            message.set_result(MessageEventResult().message("取消人格成功。"))
+            message.set_result(
+                MessageEventResult().message(translate("persona.unset_done", locale))
+            )
         elif raw_args == "--inherit":
             if not session_override_supported:
                 message.set_result(
-                    MessageEventResult().message("当前 AstrBot 版本不支持会话级人格继承。"),
+                    MessageEventResult().message(
+                        translate("persona.inherit_unsupported", locale)
+                    ),
                 )
                 return
             await update_conversation_persona_compat(
@@ -234,14 +258,14 @@ class PersonaCommands:
                 conversation_id=cid,
             )
             message.set_result(
-                MessageEventResult().message("已恢复继承配置文件的默认人格。"),
+                MessageEventResult().message(translate("persona.inherit_done", locale)),
             )
         else:
             ps = raw_args
             if not cid and not session_override_supported:
                 message.set_result(
                     MessageEventResult().message(
-                        "当前没有对话，请先开始对话或使用 /new 创建一个对话。",
+                        translate("persona.set_no_conversation", locale),
                     ),
                 )
                 return
@@ -254,18 +278,18 @@ class PersonaCommands:
                 )
                 force_warn_msg = ""
                 if force_applied_persona_id:
-                    force_warn_msg = (
-                        "提醒：由于自定义规则，您现在切换的人格将不会生效。"
-                    )
+                    force_warn_msg = translate("persona.force_warn", locale)
 
                 message.set_result(
                     MessageEventResult().message(
-                        f"设置成功。如果您正在切换到不同的人格，请注意使用 /reset 来清空上下文，防止原人格对话影响现人格。{force_warn_msg}",
+                        translate(
+                            "persona.set_done", locale, force_warn=force_warn_msg
+                        ),
                     ),
                 )
             else:
                 message.set_result(
                     MessageEventResult().message(
-                        "不存在该人格情景。使用 /persona list 查看所有。",
+                        translate("persona.not_found", locale),
                     ),
                 )

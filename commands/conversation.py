@@ -6,6 +6,7 @@ from astrbot.core.platform.astr_message_event import MessageSession
 from astrbot.core.platform.message_type import MessageType
 from astrbot.core.utils.active_event_registry import active_event_registry
 
+from ..i18n import get_locale, translate
 from ._compat import (
     THIRD_PARTY_AGENT_RUNNER_KEY,
     THIRD_PARTY_AGENT_RUNNER_STR,
@@ -23,15 +24,16 @@ from ._compat import (
 
 def _format_persona_name(
     persona_id: str | None,
-    force_applied_persona_id: str | None = None,
+    force_applied_persona_id: str | None,
+    locale: str,
 ) -> str:
     if persona_id == "[%None]" or not persona_id:
-        persona_name = "无"
+        persona_name = translate("none_value", locale)
     else:
         persona_name = persona_id
 
     if force_applied_persona_id:
-        persona_name = f"{persona_name} (自定义规则)"
+        persona_name = translate("persona.name_custom", locale, name=persona_name)
     return persona_name
 
 
@@ -58,6 +60,7 @@ class ConversationCommands:
         umo: str,
         platform_name: str,
         provider_settings: dict,
+        locale: str,
     ) -> str | None:
         if not uses_session_override_persona(self.context):
             return None
@@ -74,13 +77,16 @@ class ConversationCommands:
             platform_name=platform_name,
             provider_settings=provider_settings,
         )
-        return _format_persona_name(session_persona_id)
+        return _format_persona_name(session_persona_id, None, locale)
 
     async def his(self, message: AstrMessageEvent, page: int = 1) -> None:
         """查看对话记录"""
-        if not await get_using_provider_compat(self.context, message.unified_msg_origin):
+        locale = await get_locale(self.context, message.unified_msg_origin)
+        if not await get_using_provider_compat(
+            self.context, message.unified_msg_origin
+        ):
             message.set_result(
-                MessageEventResult().message("未找到任何 LLM 提供商。请先配置。"),
+                MessageEventResult().message(translate("no_provider", locale)),
             )
             return
 
@@ -110,12 +116,13 @@ class ConversationCommands:
                 context = context[:150] + "..."
             parts.append(f"{context}\n")
 
-        history = "".join(parts)
+        history = "".join(parts) or translate("conv.no_history", locale)
         ret = (
-            f"当前对话历史记录："
-            f"{history or '无历史记录'}\n\n"
-            f"第 {page} 页 | 共 {total_pages} 页\n"
-            f"*输入 /history 2 跳转到第 2 页"
+            translate("conv.history_header", locale)
+            + f"{history}\n\n"
+            + translate("conv.page", locale, page=page, total=total_pages)
+            + "\n"
+            + translate("conv.history_tip", locale)
         )
 
         message.set_result(MessageEventResult().message(ret).use_t2i(False))
@@ -123,12 +130,17 @@ class ConversationCommands:
     async def convs(self, message: AstrMessageEvent, page: int = 1) -> None:
         """查看对话列表"""
         umo = message.unified_msg_origin
+        locale = await get_locale(self.context, umo)
         cfg = self.context.get_config(umo=umo)
         agent_runner_type = get_agent_runtime(cfg)
         if agent_runner_type in THIRD_PARTY_AGENT_RUNNER_KEY:
             message.set_result(
                 MessageEventResult().message(
-                    f"{THIRD_PARTY_AGENT_RUNNER_STR} 对话列表功能暂不支持。",
+                    translate(
+                        "conv.list_unsupported",
+                        locale,
+                        runners=THIRD_PARTY_AGENT_RUNNER_STR,
+                    ),
                 ),
             )
             return
@@ -143,12 +155,12 @@ class ConversationCommands:
         end_idx = start_idx + size_per_page
         conversations_paged = conversations_all[start_idx:end_idx]
 
-        parts = ["对话列表：\n---\n"]
+        parts = [translate("conv.list_header", locale)]
         global_index = start_idx + 1
 
         _titles = {}
         for conv in conversations_all:
-            title = conv.title if conv.title else "新对话"
+            title = conv.title if conv.title else translate("conv.new_title", locale)
             _titles[conv.cid] = title
 
         provider_settings = cfg.get("provider_settings", {})
@@ -157,10 +169,11 @@ class ConversationCommands:
             umo=umo,
             platform_name=platform_name,
             provider_settings=provider_settings,
+            locale=locale,
         )
 
         if not conversations_paged:
-            parts.append("暂无对话。\n")
+            parts.append(translate("conv.list_empty", locale))
         else:
             for conv in conversations_paged:
                 if session_persona_name is not None:
@@ -182,44 +195,59 @@ class ConversationCommands:
                     persona_name = _format_persona_name(
                         persona_id,
                         force_applied_persona_id,
+                        locale,
                     )
 
-                title = _titles.get(conv.cid, "新对话")
+                title = _titles.get(conv.cid, translate("conv.new_title", locale))
+                updated_at = datetime.datetime.fromtimestamp(conv.updated_at).strftime(
+                    "%m-%d %H:%M"
+                )
                 parts.append(
-                    f"{global_index}. {title}({conv.cid[:4]})\n"
-                    f"  人格情景: {persona_name}\n"
-                    f"  上次更新: {datetime.datetime.fromtimestamp(conv.updated_at).strftime('%m-%d %H:%M')}\n"
+                    translate(
+                        "conv.list_item",
+                        locale,
+                        index=global_index,
+                        title=title,
+                        cid=conv.cid[:4],
+                        persona=persona_name,
+                        updated=updated_at,
+                    )
                 )
                 global_index += 1
 
-        parts.append("---\n")
+        parts.append(translate("conv.list_separator", locale))
         ret = "".join(parts)
         curr_cid = await self.context.conversation_manager.get_curr_conversation_id(umo)
         if curr_cid:
-            title = _titles.get(curr_cid, "新对话")
-            ret += f"\n当前对话: {title}({curr_cid[:4]})"
+            title = _titles.get(curr_cid, translate("conv.new_title", locale))
+            ret += translate("conv.current", locale, title=title, cid=curr_cid[:4])
         else:
-            ret += "\n当前对话: 无"
+            ret += translate("conv.current_none", locale)
 
         if session_persona_name is not None:
-            ret += f"\n当前会话人格情景: {session_persona_name}"
+            ret += translate(
+                "conv.current_session_persona",
+                locale,
+                name=session_persona_name,
+            )
 
         if is_unique_session_enabled(self.context, message):
-            ret += "\n会话隔离粒度: 个人"
+            ret += translate("conv.isolation_personal", locale)
         else:
-            ret += "\n会话隔离粒度: 群聊"
+            ret += translate("conv.isolation_group", locale)
 
-        ret += f"\n第 {page} 页 | 共 {total_pages} 页"
-        ret += "\n*输入 /ls 2 跳转到第 2 页"
+        ret += "\n" + translate("conv.page", locale, page=page, total=total_pages)
+        ret += translate("conv.list_tip", locale)
 
         message.set_result(MessageEventResult().message(ret).use_t2i(False))
 
     async def groupnew_conv(self, message: AstrMessageEvent, sid: str = "") -> None:
         """创建新群聊对话"""
+        locale = await get_locale(self.context, message.unified_msg_origin)
         sid = sid.strip()
         if not sid:
             message.set_result(
-                MessageEventResult().message("请输入群聊 ID。/groupnew 群聊ID。"),
+                MessageEventResult().message(translate("conv.groupnew_usage", locale)),
             )
             return
 
@@ -251,7 +279,13 @@ class ConversationCommands:
             mark_clean_group_context(message)
         message.set_result(
             MessageEventResult().message(
-                f"群聊 {session} 已切换到新对话: 新对话({cid[:4]})。",
+                translate(
+                    "conv.groupnew_done",
+                    locale,
+                    session=session,
+                    title=translate("conv.new_title", locale),
+                    cid=cid[:4],
+                ),
             ),
         )
 
@@ -261,17 +295,18 @@ class ConversationCommands:
         index: int | None = None,
     ) -> None:
         """通过 /ls 前面的序号切换对话"""
+        locale = await get_locale(self.context, message.unified_msg_origin)
         if index is None:
             message.set_result(
-                MessageEventResult().message(
-                    "请输入对话序号。/switch 对话序号。/ls 查看对话 /new 新建对话",
-                ),
+                MessageEventResult().message(translate("conv.switch_usage", locale)),
             )
             return
 
         if isinstance(index, bool) or not isinstance(index, int):
             message.set_result(
-                MessageEventResult().message("类型错误，请输入数字对话序号。"),
+                MessageEventResult().message(
+                    translate("conv.switch_type_error", locale)
+                ),
             )
             return
 
@@ -280,11 +315,13 @@ class ConversationCommands:
         )
         if index > len(conversations) or index < 1:
             message.set_result(
-                MessageEventResult().message("对话序号错误，请使用 /ls 查看"),
+                MessageEventResult().message(
+                    translate("conv.switch_index_error", locale)
+                ),
             )
         else:
             conversation = conversations[index - 1]
-            title = conversation.title if conversation.title else "新对话"
+            title = conversation.title or translate("conv.new_title", locale)
             active_event_registry.stop_all(message.unified_msg_origin, exclude=message)
             await self.context.conversation_manager.switch_conversation(
                 message.unified_msg_origin,
@@ -292,15 +329,23 @@ class ConversationCommands:
             )
             message.set_result(
                 MessageEventResult().message(
-                    f"切换到对话: {title}({conversation.cid[:4]})。",
+                    translate(
+                        "conv.switch_done",
+                        locale,
+                        title=title,
+                        cid=conversation.cid[:4],
+                    )
                 ),
             )
 
     async def rename_conv(self, message: AstrMessageEvent, new_name: str = "") -> None:
         """重命名对话"""
+        locale = await get_locale(self.context, message.unified_msg_origin)
         new_name = new_name.strip()
         if not new_name:
-            message.set_result(MessageEventResult().message("请输入新的对话名称。"))
+            message.set_result(
+                MessageEventResult().message(translate("conv.rename_usage", locale))
+            )
             return
         updated = await update_conversation_title_compat(
             self.context,
@@ -310,21 +355,26 @@ class ConversationCommands:
         if not updated:
             message.set_result(
                 MessageEventResult().message(
-                    "当前未处于对话状态，请 /switch 序号 切换或 /new 创建。",
+                    translate("conv.no_active", locale),
                 ),
             )
             return
-        message.set_result(MessageEventResult().message("重命名对话成功。"))
+        message.set_result(
+            MessageEventResult().message(translate("conv.rename_done", locale))
+        )
 
     async def del_conv(self, message: AstrMessageEvent) -> None:
         """删除当前对话"""
         umo = message.unified_msg_origin
+        locale = await get_locale(self.context, umo)
         is_isolated = is_unique_session_enabled(self.context, message)
         if message.get_group_id() and not is_isolated and not is_event_admin(message):
             # 群聊，没开独立会话（或平台不支持隔离），且发送人不是管理员
             message.set_result(
                 MessageEventResult().message(
-                    f"会话处于群聊，并且未开启独立会话，并且您 (ID {message.get_sender_id()}) 不是管理员，因此没有权限删除当前对话。",
+                    translate(
+                        "conv.del_denied", locale, sender=message.get_sender_id()
+                    ),
                 ),
             )
             return
@@ -339,7 +389,9 @@ class ConversationCommands:
                 agent_runner_type,
             )
             mark_clean_group_context(message)
-            message.set_result(MessageEventResult().message("重置对话成功。"))
+            message.set_result(
+                MessageEventResult().message(translate("conv.del_reset_done", locale))
+            )
             return
 
         session_curr_cid = (
@@ -349,7 +401,7 @@ class ConversationCommands:
         if not session_curr_cid:
             message.set_result(
                 MessageEventResult().message(
-                    "当前未处于对话状态，请 /switch 序号 切换或 /new 创建。",
+                    translate("conv.no_active", locale),
                 ),
             )
             return
@@ -361,6 +413,6 @@ class ConversationCommands:
             session_curr_cid,
         )
 
-        ret = "删除当前对话成功。不再处于对话状态，使用 /switch 序号 切换到其他对话或 /new 创建。"
+        ret = translate("conv.del_done", locale)
         mark_clean_group_context(message)
         message.set_result(MessageEventResult().message(ret))

@@ -33,6 +33,12 @@
 - `/del`：删除当前对话
 - `/persona`：查看或切换 Persona（在 AstrBot `v4.30+` 下支持 `/persona --inherit` 恢复继承）
 
+## 多语言
+
+插件通过 `.astrbot-plugin/i18n/zh-CN.json` 和 `en-US.json` 提供 WebUI 展示用的 `display_name`、`short_desc`、`desc` 翻译；当前界面语言没有对应文件或字段时，WebUI 回退到 `metadata.yaml`。
+
+指令回复语言跟随会话配置 `platform_settings.locale`（WebUI 的“平台与消息 → 基本 → 系统语言”），支持 `zh-CN` 和 `en-US`，缺失或不支持的值回退到 `zh-CN`。AstrBot `v4.30+` 通过 `context.get_locale()` 读取该值，旧版本直接读取同一配置项。运行时翻译表位于 `i18n.py`。
+
 ## 说明
 
 该插件复用 AstrBot 原有内置指令实现，目录结构与原 `astrbot/builtin_stars/builtin_commands` 保持一致：
@@ -41,6 +47,11 @@
 builtin_commands_extension/
 ├── main.py
 ├── metadata.yaml
+├── i18n.py
+├── .astrbot-plugin/
+│   └── i18n/
+│       ├── zh-CN.json
+│       └── en-US.json
 └── commands/
 ```
 

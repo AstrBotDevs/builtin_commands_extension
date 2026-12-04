@@ -12,6 +12,7 @@ from astrbot.api.event import AstrMessageEvent, MessageEventResult
 from astrbot.core.provider.entities import ProviderType
 from astrbot.core.utils.error_redaction import safe_error
 
+from ..i18n import get_locale, translate
 from ._compat import get_using_provider_compat
 
 if TYPE_CHECKING:
@@ -119,7 +120,10 @@ class ProviderCommands:
         if provider_mgr is not None:
             if self._registered_hook_mode == "hook":
                 hooks = getattr(provider_mgr, "_provider_change_hooks", None)
-                if isinstance(hooks, list) and self._on_provider_manager_changed in hooks:
+                if (
+                    isinstance(hooks, list)
+                    and self._on_provider_manager_changed in hooks
+                ):
                     hooks.remove(self._on_provider_manager_changed)
             elif self._registered_hook_mode == "callback":
                 if (
@@ -232,11 +236,21 @@ class ProviderCommands:
         return None
 
     def _apply_model(
-        self, prov: Provider, model_name: str, *, umo: str | None = None
+        self,
+        prov: Provider,
+        model_name: str,
+        *,
+        umo: str | None = None,
+        locale: str,
     ) -> str:
         prov.set_model(model_name)
         self.invalidate_provider_models_cache(prov.meta().id, umo=umo)
-        return f"切换模型成功。当前提供商: [{prov.meta().id}] 当前模型: [{prov.get_model()}]"
+        return translate(
+            "model.switched",
+            locale,
+            provider=prov.meta().id,
+            model=prov.get_model(),
+        )
 
     async def _get_provider_models(
         self,
@@ -372,9 +386,12 @@ class ProviderCommands:
     async def _switch_model_by_name(
         self, message: AstrMessageEvent, model_name: str, prov: Provider
     ) -> None:
+        locale = await get_locale(self.context, message.unified_msg_origin)
         model_name = model_name.strip()
         if not model_name:
-            message.set_result(MessageEventResult().message("模型名不能为空。"))
+            message.set_result(
+                MessageEventResult().message(translate("model.name_empty", locale))
+            )
             return
 
         umo = message.unified_msg_origin
@@ -385,7 +402,7 @@ class ProviderCommands:
             message,
             prov,
             config,
-            error_prefix="获取当前提供商模型列表失败: ",
+            error_prefix=translate("model.get_current_failed_prefix", locale),
             warning_log="获取当前提供商 %s 模型列表失败，停止跨提供商查找: %s",
         )
         if models is None:
@@ -395,7 +412,7 @@ class ProviderCommands:
         if matched_model_name is not None:
             message.set_result(
                 MessageEventResult().message(
-                    self._apply_model(prov, matched_model_name, umo=umo)
+                    self._apply_model(prov, matched_model_name, umo=umo, locale=locale)
                 ),
             )
             return
@@ -409,7 +426,7 @@ class ProviderCommands:
         if target_prov is None or matched_target_model_name is None:
             message.set_result(
                 MessageEventResult().message(
-                    f"模型 [{model_name}] 未在任何已配置的提供商中找到，或所有提供商模型列表获取失败，请检查配置或网络后重试。",
+                    translate("model.not_found", locale, name=model_name),
                 ),
             )
             return
@@ -421,10 +438,17 @@ class ProviderCommands:
                 provider_type=ProviderType.CHAT_COMPLETION,
                 umo=umo,
             )
-            self._apply_model(target_prov, matched_target_model_name, umo=umo)
+            self._apply_model(
+                target_prov, matched_target_model_name, umo=umo, locale=locale
+            )
             message.set_result(
                 MessageEventResult().message(
-                    f"检测到模型 [{matched_target_model_name}] 属于提供商 [{target_id}]，已自动切换提供商并设置模型。",
+                    translate(
+                        "model.cross_switched",
+                        locale,
+                        model=matched_target_model_name,
+                        provider=target_id,
+                    ),
                 ),
             )
         except asyncio.CancelledError:
@@ -432,7 +456,7 @@ class ProviderCommands:
         except Exception as e:
             message.set_result(
                 MessageEventResult().message(
-                    safe_error("跨提供商切换并设置模型失败: ", e)
+                    safe_error(translate("model.cross_switch_failed_prefix", locale), e)
                 ),
             )
 
@@ -442,10 +466,11 @@ class ProviderCommands:
         idx_or_name: int | str | None = None,
     ) -> None:
         """查看或者切换模型"""
+        locale = await get_locale(self.context, message.unified_msg_origin)
         prov = await get_using_provider_compat(self.context, message.unified_msg_origin)
         if not prov:
             message.set_result(
-                MessageEventResult().message("未找到任何 LLM 提供商。请先配置。"),
+                MessageEventResult().message(translate("no_provider", locale)),
             )
             return
         config = self._get_model_lookup_config(message.unified_msg_origin)
@@ -455,20 +480,18 @@ class ProviderCommands:
                 message,
                 prov,
                 config,
-                error_prefix="获取模型列表失败: ",
+                error_prefix=translate("model.get_list_failed_prefix", locale),
                 disable_t2i=True,
             )
             if models is None:
                 return
-            parts = ["下面列出了此模型提供商可用模型:"]
+            parts = [translate("model.list_header", locale)]
             for i, model in enumerate(models, 1):
                 parts.append(f"\n{i}. {model}")
 
-            curr_model = prov.get_model() or "无"
-            parts.append(f"\n当前模型: [{curr_model}]")
-            parts.append(
-                "\nTips: 使用 /model <模型名/编号> 切换模型。输入模型名时可自动跨提供商查找并切换。"
-            )
+            curr_model = prov.get_model() or translate("none_value", locale)
+            parts.append(translate("model.current", locale, model=curr_model))
+            parts.append(translate("model.list_tip", locale))
 
             ret = "".join(parts)
             message.set_result(MessageEventResult().message(ret).use_t2i(False))
@@ -477,12 +500,14 @@ class ProviderCommands:
                 message,
                 prov,
                 config,
-                error_prefix="获取模型列表失败: ",
+                error_prefix=translate("model.get_list_failed_prefix", locale),
             )
             if models is None:
                 return
             if idx_or_name > len(models) or idx_or_name < 1:
-                message.set_result(MessageEventResult().message("模型序号错误。"))
+                message.set_result(
+                    MessageEventResult().message(translate("model.index_error", locale))
+                )
             else:
                 try:
                     new_model = models[idx_or_name - 1]
@@ -492,13 +517,16 @@ class ProviderCommands:
                                 prov,
                                 new_model,
                                 umo=message.unified_msg_origin,
+                                locale=locale,
                             )
                         ),
                     )
                 except Exception as e:
                     message.set_result(
                         MessageEventResult().message(
-                            safe_error("切换模型未知错误: ", e)
+                            safe_error(
+                                translate("model.switch_unknown_prefix", locale), e
+                            )
                         ),
                     )
                     return
