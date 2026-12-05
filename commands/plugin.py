@@ -102,11 +102,8 @@ class PluginCommands:
             )
             event.set_result(
                 MessageEventResult().message(
-                    safe_error(
-                        translate("plugin.off_failed_prefix", locale, name=plugin_name),
-                        e,
-                    )
-                ),
+                    translate("plugin.off_failed", locale, name=plugin_name)
+                )
             )
 
     async def plugin_on(self, event: AstrMessageEvent, plugin_name: str = "") -> None:
@@ -154,11 +151,8 @@ class PluginCommands:
             )
             event.set_result(
                 MessageEventResult().message(
-                    safe_error(
-                        translate("plugin.on_failed_prefix", locale, name=plugin_name),
-                        e,
-                    )
-                ),
+                    translate("plugin.on_failed", locale, name=plugin_name)
+                )
             )
 
     async def plugin_get(self, event: AstrMessageEvent, plugin_repo: str = "") -> None:
@@ -186,9 +180,7 @@ class PluginCommands:
             except Exception as e:
                 logger.error("安装插件失败: %s", safe_error("", e))
                 event.set_result(
-                    MessageEventResult().message(
-                        safe_error(translate("plugin.get_failed_prefix", locale), e)
-                    ),
+                    MessageEventResult().message(translate("plugin.get_failed", locale))
                 )
         else:
             event.set_result(

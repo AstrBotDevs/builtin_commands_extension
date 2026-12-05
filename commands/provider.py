@@ -278,22 +278,20 @@ class ProviderCommands:
         prov: Provider,
         config: _ModelLookupConfig,
         *,
-        error_prefix: str,
+        error_message: str,
         disable_t2i: bool = False,
-        warning_log: str | None = None,
     ) -> list[str] | None:
         try:
             return await self._get_provider_models(prov, config=config)
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            if warning_log is not None:
-                logger.warning(
-                    warning_log,
-                    prov.meta().id,
-                    safe_error("", e),
-                )
-            result = MessageEventResult().message(safe_error(error_prefix, e))
+            logger.warning(
+                "获取提供商 %s 模型列表失败: %s",
+                prov.meta().id,
+                safe_error("", e),
+            )
+            result = MessageEventResult().message(error_message)
             if disable_t2i:
                 result = result.use_t2i(False)
             message.set_result(result)
@@ -402,8 +400,7 @@ class ProviderCommands:
             message,
             prov,
             config,
-            error_prefix=translate("model.get_current_failed_prefix", locale),
-            warning_log="获取当前提供商 %s 模型列表失败，停止跨提供商查找: %s",
+            error_message=translate("model.get_current_failed", locale),
         )
         if models is None:
             return
@@ -454,10 +451,16 @@ class ProviderCommands:
         except asyncio.CancelledError:
             raise
         except Exception as e:
+            logger.error(
+                "跨提供商切换并设置模型 %s 到提供商 %s 失败: %s",
+                matched_target_model_name,
+                target_id,
+                safe_error("", e),
+            )
             message.set_result(
                 MessageEventResult().message(
-                    safe_error(translate("model.cross_switch_failed_prefix", locale), e)
-                ),
+                    translate("model.cross_switch_failed", locale)
+                )
             )
 
     async def model_ls(
@@ -480,7 +483,7 @@ class ProviderCommands:
                 message,
                 prov,
                 config,
-                error_prefix=translate("model.get_list_failed_prefix", locale),
+                error_message=translate("model.get_list_failed", locale),
                 disable_t2i=True,
             )
             if models is None:
@@ -500,7 +503,7 @@ class ProviderCommands:
                 message,
                 prov,
                 config,
-                error_prefix=translate("model.get_list_failed_prefix", locale),
+                error_message=translate("model.get_list_failed", locale),
             )
             if models is None:
                 return
@@ -522,12 +525,11 @@ class ProviderCommands:
                         ),
                     )
                 except Exception as e:
+                    logger.error("按序号切换模型失败: %s", safe_error("", e))
                     message.set_result(
                         MessageEventResult().message(
-                            safe_error(
-                                translate("model.switch_unknown_prefix", locale), e
-                            )
-                        ),
+                            translate("model.switch_failed", locale)
+                        )
                     )
                     return
         else:
