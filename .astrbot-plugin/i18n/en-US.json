@@ -1,0 +1,7 @@
+{
+  "metadata": {
+    "display_name": "Builtin Commands Extension",
+    "short_desc": "Extra built-in commands for plugins, admins, conversations, models and personas.",
+    "desc": "An official extension that provides a set of built-in commands for AstrBot, including administrator management, conversation management, LLM model management, and more."
+  }
+}
