@@ -1,5 +1,5 @@
-from typing import TYPE_CHECKING
-
+from collections.abc import Mapping
+from typing import Any
 from astrbot.api import star
 from astrbot.api.event import AstrMessageEvent, MessageEventResult
 
@@ -13,46 +13,64 @@ from ._compat import (
     update_conversation_persona_compat,
 )
 
-if TYPE_CHECKING:
-    from astrbot.core.db.po import Persona
-
 
 class PersonaCommands:
     def __init__(self, context: star.Context) -> None:
         self.context = context
 
+    @staticmethod
+    def _persona_id(persona: Any) -> str | None:
+        if isinstance(persona, Mapping):
+            value = persona.get("name", persona.get("persona_id"))
+        else:
+            value = getattr(persona, "persona_id", None)
+        return str(value) if value is not None else None
+
+    @classmethod
+    def _persona_folder_id(
+        cls,
+        persona: Any,
+        legacy_folder_ids: Mapping[str, str | None],
+    ) -> str | None:
+        if isinstance(persona, Mapping):
+            if "folder_id" in persona:
+                return persona["folder_id"]
+            persona_id = cls._persona_id(persona)
+            return legacy_folder_ids.get(persona_id) if persona_id else None
+        return getattr(persona, "folder_id", None)
+
     def _build_tree_output(
         self,
         folder_tree: list[dict],
-        all_personas: list["Persona"],
+        all_personas: list[Any],
+        legacy_folder_ids: Mapping[str, str | None] | None = None,
         depth: int = 0,
     ) -> list[str]:
         """递归构建树状输出，使用短线条表示层级"""
         lines: list[str] = []
-        # 使用短线条作为缩进前缀，每层只用 "│" 加一个空格
+        folder_ids = legacy_folder_ids or {}
         prefix = "│ " * depth
 
         for folder in folder_tree:
-            # 输出文件夹
             lines.append(f"{prefix}├ 📁 {folder['name']}/")
-
-            # 获取该文件夹下的人格
             folder_personas = [
-                p for p in all_personas if p.folder_id == folder["folder_id"]
+                persona
+                for persona in all_personas
+                if self._persona_folder_id(persona, folder_ids) == folder["folder_id"]
             ]
             child_prefix = "│ " * (depth + 1)
-
-            # 输出该文件夹下的人格
             for persona in folder_personas:
-                lines.append(f"{child_prefix}├ 👤 {persona.persona_id}")
+                persona_id = self._persona_id(persona)
+                if persona_id is not None:
+                    lines.append(f"{child_prefix}├ 👤 {persona_id}")
 
-            # 递归处理子文件夹
             children = folder.get("children", [])
             if children:
                 lines.extend(
                     self._build_tree_output(
                         children,
                         all_personas,
+                        folder_ids,
                         depth + 1,
                     )
                 )
@@ -188,26 +206,47 @@ class PersonaCommands:
         rest = rest.strip()
 
         if raw_args == "list":
-            folder_tree = await self.context.persona_manager.get_folder_tree()
-            all_personas = self.context.persona_manager.personas
+            persona_manager = self.context.persona_manager
+            folder_tree = await persona_manager.get_folder_tree()
+            legacy_personas = list(getattr(persona_manager, "personas", []) or [])
+            personas_v3 = getattr(persona_manager, "personas_v3", None)
+            if isinstance(personas_v3, list) and personas_v3:
+                all_personas = list(personas_v3)
+                legacy_folder_ids = {
+                    persona_id: getattr(persona, "folder_id", None)
+                    for persona in legacy_personas
+                    if (persona_id := self._persona_id(persona)) is not None
+                }
+            else:
+                all_personas = legacy_personas
+                legacy_folder_ids = {}
 
             lines = [translate("persona.list_header", locale)]
 
-            tree_lines = self._build_tree_output(folder_tree, all_personas)
+            tree_lines = self._build_tree_output(
+                folder_tree,
+                all_personas,
+                legacy_folder_ids,
+            )
             lines.extend(tree_lines)
 
-            root_personas = [p for p in all_personas if p.folder_id is None]
+            root_personas = [
+                persona
+                for persona in all_personas
+                if self._persona_folder_id(persona, legacy_folder_ids) is None
+            ]
             if root_personas:
                 if tree_lines:
                     lines.append("")
                 for persona in root_personas:
-                    lines.append(f"👤 {persona.persona_id}")
+                    persona_id = self._persona_id(persona)
+                    if persona_id is not None:
+                        lines.append(f"👤 {persona_id}")
 
             total_count = len(all_personas)
             lines.append(translate("persona.list_count", locale, count=total_count))
             lines.append(translate("persona.list_tip_set", locale))
             lines.append(translate("persona.list_tip_view", locale))
-
             msg = "\n".join(lines)
             message.set_result(MessageEventResult().message(msg).use_t2i(False))
         elif subcmd == "view":

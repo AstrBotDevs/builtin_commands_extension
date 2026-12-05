@@ -1,6 +1,6 @@
 # Builtin Commands Extension
 
-这是 AstrBot 的内置指令扩展插件，同时兼容 AstrBot `v4.23+` 和 `v4.30+`。
+这是 AstrBot 的内置指令扩展插件，当前版本为 `v0.1.2`，同时兼容 AstrBot `v4.23+` 和 `v4.30+`。
 
 从 AstrBot `builtin_commands` 中迁出的非核心指令会放在这里维护。核心内置指令仍保留在 AstrBot 主程序中，包括：
 

@@ -262,12 +262,6 @@ class ConversationCommands:
         session_cfg = self.context.get_config(umo=session)
         agent_runner_type = get_agent_runtime(session_cfg)
         active_event_registry.stop_all(session, exclude=message)
-        if agent_runner_type in THIRD_PARTY_AGENT_RUNNER_KEY:
-            await clear_third_party_agent_runner_state(
-                self.context,
-                session,
-                agent_runner_type,
-            )
 
         cpersona = await self._get_current_persona_id(session)
         cid = await self.context.conversation_manager.new_conversation(
@@ -275,6 +269,12 @@ class ConversationCommands:
             message.get_platform_id(),
             persona_id=cpersona,
         )
+        if agent_runner_type in THIRD_PARTY_AGENT_RUNNER_KEY:
+            await clear_third_party_agent_runner_state(
+                self.context,
+                session,
+                agent_runner_type,
+            )
         if session == message.unified_msg_origin:
             mark_clean_group_context(message)
         message.set_result(

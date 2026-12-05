@@ -95,7 +95,11 @@ class PluginCommands:
                 )
             )
         except Exception as e:
-            logger.error(f"禁用插件 {plugin_name} 失败: {e}")
+            logger.error(
+                "禁用插件 %s 失败: %s",
+                plugin_name,
+                safe_error("", e),
+            )
             event.set_result(
                 MessageEventResult().message(
                     safe_error(
@@ -143,7 +147,11 @@ class PluginCommands:
                 )
             )
         except Exception as e:
-            logger.error(f"启用插件 {plugin_name} 失败: {e}")
+            logger.error(
+                "启用插件 %s 失败: %s",
+                plugin_name,
+                safe_error("", e),
+            )
             event.set_result(
                 MessageEventResult().message(
                     safe_error(
@@ -176,7 +184,7 @@ class PluginCommands:
                     MessageEventResult().message(translate("plugin.get_done", locale))
                 )
             except Exception as e:
-                logger.error(f"安装插件失败: {e}")
+                logger.error("安装插件失败: %s", safe_error("", e))
                 event.set_result(
                     MessageEventResult().message(
                         safe_error(translate("plugin.get_failed_prefix", locale), e)

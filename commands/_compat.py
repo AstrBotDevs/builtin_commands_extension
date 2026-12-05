@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import inspect
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from astrbot.api import sp, star
 from astrbot.core import logger
+from astrbot.core.utils.error_redaction import safe_error
 from astrbot.core.agent.runners.deerflow.constants import (
     DEERFLOW_PROVIDER_TYPE,
     DEERFLOW_THREAD_ID_KEY,
@@ -38,6 +40,8 @@ THIRD_PARTY_AGENT_RUNNER_KEY: dict[str, str] = {
     DEERFLOW_PROVIDER_TYPE: DEERFLOW_THREAD_ID_KEY,
 }
 THIRD_PARTY_AGENT_RUNNER_STR = ", ".join(THIRD_PARTY_AGENT_RUNNER_KEY.keys())
+DEERFLOW_PENDING_THREAD_IDS_KEY = f"{DEERFLOW_THREAD_ID_KEY}_cleanup"
+_DEERFLOW_CLEANUP_LOCKS: dict[str, asyncio.Lock] = {}
 
 
 def has_session_overrides() -> bool:
@@ -153,10 +157,10 @@ def _extract_profile_persona_id(cfg: Mapping[str, Any]) -> str | None:
         if isinstance(runner_config, Mapping):
             if agent.get("runtime") == "astrbot":
                 persona_cfg = runner_config.get("persona")
-                if isinstance(persona_cfg, Mapping) and "persona_id" in persona_cfg:
-                    return persona_cfg.get("persona_id")
-            elif "persona_id" in runner_config:
-                return runner_config.get("persona_id")
+                if isinstance(persona_cfg, Mapping):
+                    return persona_cfg.get("persona_id", "default")
+                return "default"
+            return runner_config.get("persona_id", "default")
         return "default"
 
     agent_runner = cfg.get("agent_runner")
@@ -164,12 +168,12 @@ def _extract_profile_persona_id(cfg: Mapping[str, Any]) -> str | None:
         runner_config = agent_runner.get("config")
         if isinstance(runner_config, Mapping):
             persona_cfg = runner_config.get("persona")
-            if isinstance(persona_cfg, Mapping) and "persona_id" in persona_cfg:
-                return persona_cfg.get("persona_id")
-            if "persona_id" in runner_config:
-                return runner_config.get("persona_id")
+            if isinstance(persona_cfg, Mapping):
+                return persona_cfg.get("persona_id", "default")
+            return runner_config.get("persona_id", "default")
+        return "default"
 
-    return None
+    return "default"
 
 
 async def get_profile_default_persona_name(context: star.Context, umo: str) -> str:
@@ -181,25 +185,31 @@ async def get_profile_default_persona_name(context: star.Context, umo: str) -> s
     session override.
     """
     if has_session_overrides():
-        profile_cfg = get_writable_profile_config(context, umo)
+        acm = getattr(context, "astrbot_config_mgr", None)
+        confs = getattr(acm, "confs", None)
+        profile_umo = umo if isinstance(confs, dict) else None
+        profile_cfg = get_writable_profile_config(context, profile_umo)
         if isinstance(profile_cfg, Mapping):
             profile_persona_id = _extract_profile_persona_id(profile_cfg)
-            if profile_persona_id == "[%None]":
+            if not profile_persona_id or profile_persona_id == "[%None]":
                 return "无"
-            if profile_persona_id:
-                persona = lookup_persona_v3(context, profile_persona_id)
-                if persona and persona.get("name"):
-                    return str(persona["name"])
-                return str(profile_persona_id)
+            persona = lookup_persona_v3(context, str(profile_persona_id))
+            if persona and persona.get("name"):
+                return str(persona["name"])
+            return str(profile_persona_id)
 
-    default_persona = await context.persona_manager.get_default_persona_v3(umo=umo)
+    default_persona = await context.persona_manager.get_default_persona_v3(
+        umo=None if has_session_overrides() else umo,
+    )
     name = default_persona.get("name") if isinstance(default_persona, Mapping) else None
     if not name or name == "[%None]":
         return "无"
     return str(name)
 
 
-def lookup_persona_v3(context: star.Context, persona_name: str) -> dict[str, Any] | None:
+def lookup_persona_v3(
+    context: star.Context, persona_name: str
+) -> dict[str, Any] | None:
     """Find a v3 persona dict by name, preferring PersonaManager over legacy aliases."""
     persona_mgr = getattr(context, "persona_manager", None)
     if persona_mgr is not None:
@@ -307,16 +317,25 @@ async def update_conversation_persona_compat(
     """Update persona selection across v4.23–v4.30+.
 
     Passing ``persona_id=None`` clears the session persona override to restore
-    profile inheritance (only supported on v4.30+).
+    profile inheritance on v4.30+.
     """
-    if persona_id is None:
-        return await update_session_overrides(
-            umo,
-            {
+    if has_session_overrides():
+        if persona_id is None:
+            changes = {
                 "agent.config.persona.persona_id": None,
                 "agent.config.persona_id": None,
-            },
-        )
+            }
+        else:
+            cfg = context.get_config(umo=umo)
+            runtime = get_agent_runtime(cfg) if isinstance(cfg, Mapping) else "astrbot"
+            path = (
+                "agent.config.persona.persona_id"
+                if runtime == "astrbot"
+                else "agent.config.persona_id"
+            )
+            changes = {path: persona_id}
+        if await update_session_overrides(umo, changes):
+            return True
 
     conv_mgr = context.conversation_manager
     update_conv = getattr(conv_mgr, "update_conversation", None)
@@ -328,6 +347,8 @@ async def update_conversation_persona_compat(
         )
         return True
 
+    if persona_id is None:
+        return False
     await conv_mgr.update_conversation_persona_id(umo, persona_id)
     return True
 
@@ -342,18 +363,25 @@ def is_unique_session_enabled(
         if isolated is not None:
             return bool(isolated)
 
-    default_cfg = context.get_config()
-    if isinstance(default_cfg, Mapping):
-        platform_settings = default_cfg.get("platform_settings")
-        if isinstance(platform_settings, Mapping) and "unique_session" in platform_settings:
-            return bool(platform_settings["unique_session"])
+    def configured_value(cfg: Any) -> bool | None:
+        if not isinstance(cfg, Mapping):
+            return None
+        platform_settings = cfg.get("platform_settings")
+        if not isinstance(platform_settings, Mapping):
+            return None
+        if "unique_session" not in platform_settings:
+            return None
+        return bool(platform_settings["unique_session"])
 
     if event is not None:
-        umo_cfg = context.get_config(umo=event.unified_msg_origin)
-        if isinstance(umo_cfg, Mapping):
-            return bool(umo_cfg.get("platform_settings", {}).get("unique_session", False))
+        umo_value = configured_value(
+            context.get_config(umo=event.unified_msg_origin),
+        )
+        if umo_value is not None:
+            return umo_value
 
-    return False
+    default_value = configured_value(context.get_config())
+    return default_value if default_value is not None else False
 
 
 def is_event_admin(event: AstrMessageEvent) -> bool:
@@ -395,27 +423,75 @@ def _resolve_deerflow_runner_config(
     return dict(merged) if isinstance(merged, Mapping) else {}
 
 
-async def _cleanup_deerflow_thread_if_present(
+async def _get_deerflow_cleanup_ids(umo: str) -> list[str]:
+    value = await sp.get_async(
+        scope="umo",
+        scope_id=umo,
+        key=DEERFLOW_PENDING_THREAD_IDS_KEY,
+        default=[],
+    )
+    if isinstance(value, str):
+        return [value] if value else []
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str) and item]
+
+
+async def _write_deerflow_cleanup_ids(umo: str, thread_ids: list[str]) -> bool:
+    try:
+        if thread_ids:
+            await sp.put_async(
+                scope="umo",
+                scope_id=umo,
+                key=DEERFLOW_PENDING_THREAD_IDS_KEY,
+                value=thread_ids,
+            )
+        else:
+            await sp.remove_async(
+                scope="umo",
+                scope_id=umo,
+                key=DEERFLOW_PENDING_THREAD_IDS_KEY,
+            )
+    except Exception as e:
+        logger.warning(
+            "Failed to update DeerFlow cleanup state for session %s: %s",
+            umo,
+            safe_error("", e),
+        )
+        return False
+    return True
+
+
+async def _cleanup_deerflow_thread_locked(
     context: star.Context,
     umo: str,
-) -> None:
+) -> bool:
+    """Delete DeerFlow threads without losing retryable local references."""
     if _DeerFlowAPIClient is None or not hasattr(_DeerFlowAPIClient, "delete_thread"):
-        return
+        return False
 
+    client = None
     try:
-        thread_id = await sp.get_async(
+        current_thread_id = await sp.get_async(
             scope="umo",
             scope_id=umo,
             key=DEERFLOW_THREAD_ID_KEY,
             default="",
         )
-        if not thread_id:
-            return
+        pending_ids = await _get_deerflow_cleanup_ids(umo)
+        if current_thread_id and current_thread_id not in pending_ids:
+            pending_ids.append(current_thread_id)
+            if not await _write_deerflow_cleanup_ids(umo, pending_ids):
+                return False
+
+        target_ids = list(pending_ids)
+        if not target_ids:
+            return True
 
         cfg = context.get_config(umo=umo)
         runner_config = _resolve_deerflow_runner_config(context, cfg)
         if not runner_config:
-            return
+            return False
 
         client = _DeerFlowAPIClient(
             api_base=runner_config.get(
@@ -426,22 +502,84 @@ async def _cleanup_deerflow_thread_if_present(
             auth_header=runner_config.get("deerflow_auth_header", ""),
             proxy=runner_config.get("proxy", ""),
         )
-        try:
-            await client.delete_thread(thread_id)
-        finally:
+        cleanup_ok = True
+        for thread_id in target_ids:
+            try:
+                await client.delete_thread(thread_id)
+            except Exception as e:
+                cleanup_ok = False
+                logger.warning(
+                    "Failed to clean up DeerFlow thread for session %s: %s",
+                    umo,
+                    safe_error("", e),
+                )
+                continue
+
+            try:
+                latest_thread_id = await sp.get_async(
+                    scope="umo",
+                    scope_id=umo,
+                    key=DEERFLOW_THREAD_ID_KEY,
+                    default="",
+                )
+            except Exception as e:
+                cleanup_ok = False
+                logger.warning(
+                    "Failed to read DeerFlow thread ID after deleting a thread "
+                    "for session %s: %s",
+                    umo,
+                    safe_error("", e),
+                )
+                continue
+
+            if latest_thread_id == thread_id:
+                try:
+                    await sp.remove_async(
+                        scope="umo",
+                        scope_id=umo,
+                        key=DEERFLOW_THREAD_ID_KEY,
+                    )
+                except Exception as e:
+                    cleanup_ok = False
+                    logger.warning(
+                        "Failed to remove DeerFlow thread ID for session %s: %s",
+                        umo,
+                        safe_error("", e),
+                    )
+                    continue
+
+            remaining_ids = [item for item in pending_ids if item != thread_id]
+            if not await _write_deerflow_cleanup_ids(umo, remaining_ids):
+                cleanup_ok = False
+                return False
+            pending_ids = remaining_ids
+
+        return cleanup_ok and not pending_ids
+    except Exception as e:
+        logger.warning(
+            "Failed to prepare DeerFlow cleanup for session %s: %s",
+            umo,
+            safe_error("", e),
+        )
+        return False
+    finally:
+        if client is not None:
             try:
                 await client.close()
             except Exception as e:
                 logger.warning(
                     "Failed to close DeerFlow API client after thread cleanup: %s",
-                    e,
+                    safe_error("", e),
                 )
-    except Exception as e:
-        logger.warning(
-            "Failed to clean up DeerFlow thread for session %s: %s",
-            umo,
-            e,
-        )
+
+
+async def _cleanup_deerflow_thread_if_present(
+    context: star.Context,
+    umo: str,
+) -> bool:
+    lock = _DEERFLOW_CLEANUP_LOCKS.setdefault(umo, asyncio.Lock())
+    async with lock:
+        return await _cleanup_deerflow_thread_locked(context, umo)
 
 
 async def clear_third_party_agent_runner_state(
@@ -456,6 +594,7 @@ async def clear_third_party_agent_runner_state(
 
     if agent_runner_type == DEERFLOW_PROVIDER_TYPE:
         await _cleanup_deerflow_thread_if_present(context, umo)
+        return
 
     await sp.remove_async(
         scope="umo",
