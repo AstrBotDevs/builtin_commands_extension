@@ -383,11 +383,17 @@ class ConversationCommands:
         agent_runner_type = get_agent_runtime(cfg)
         if agent_runner_type in THIRD_PARTY_AGENT_RUNNER_KEY:
             active_event_registry.stop_all(umo, exclude=message)
-            await clear_third_party_agent_runner_state(
+            if not await clear_third_party_agent_runner_state(
                 self.context,
                 umo,
                 agent_runner_type,
-            )
+            ):
+                message.set_result(
+                    MessageEventResult().message(
+                        translate("conv.del_cleanup_incomplete", locale)
+                    )
+                )
+                return
             mark_clean_group_context(message)
             message.set_result(
                 MessageEventResult().message(translate("conv.del_reset_done", locale))

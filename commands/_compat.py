@@ -467,8 +467,6 @@ async def _cleanup_deerflow_thread_locked(
     umo: str,
 ) -> bool:
     """Delete DeerFlow threads without losing retryable local references."""
-    if _DeerFlowAPIClient is None or not hasattr(_DeerFlowAPIClient, "delete_thread"):
-        return False
 
     client = None
     try:
@@ -487,6 +485,11 @@ async def _cleanup_deerflow_thread_locked(
         target_ids = list(pending_ids)
         if not target_ids:
             return True
+
+        if _DeerFlowAPIClient is None or not hasattr(
+            _DeerFlowAPIClient, "delete_thread"
+        ):
+            return False
 
         cfg = context.get_config(umo=umo)
         runner_config = _resolve_deerflow_runner_config(context, cfg)
@@ -586,18 +589,18 @@ async def clear_third_party_agent_runner_state(
     context: star.Context,
     umo: str,
     agent_runner_type: str,
-) -> None:
-    """Clear local and remote conversation state for third-party agent runners."""
+) -> bool:
+    """Return whether the runner's conversation state has been cleared."""
     session_key = THIRD_PARTY_AGENT_RUNNER_KEY.get(agent_runner_type)
     if not session_key:
-        return
+        return True
 
     if agent_runner_type == DEERFLOW_PROVIDER_TYPE:
-        await _cleanup_deerflow_thread_if_present(context, umo)
-        return
+        return await _cleanup_deerflow_thread_if_present(context, umo)
 
     await sp.remove_async(
         scope="umo",
         scope_id=umo,
         key=session_key,
     )
+    return True

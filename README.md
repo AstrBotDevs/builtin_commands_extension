@@ -30,7 +30,7 @@
 - `/groupnew`：创建群聊对话
 - `/switch`：切换对话
 - `/rename`：重命名当前对话
-- `/del`：删除当前对话
+- `/del`：删除当前对话，或重置受支持的第三方运行器会话。如果 DeerFlow 线程清理未完成，可以用 `/del` 重试。
 - `/persona`：无参查看当前人格和用法；`/persona view <名称>` 查看人格详情，`/persona <名称>` 切换人格，名称可以包含空格。仅 AstrBot `v4.30+` 支持用 `/persona --inherit` 恢复继承。
 
 ## 多语言

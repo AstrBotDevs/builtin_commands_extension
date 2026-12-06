@@ -85,6 +85,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "conv.rename_done": "重命名对话成功。",
         "conv.del_denied": "会话处于群聊，并且未开启独立会话，并且您 (ID {sender}) 不是管理员，因此没有权限删除当前对话。",
         "conv.del_reset_done": "重置对话成功。",
+        "conv.del_cleanup_incomplete": "DeerFlow 线程清理未完成，请用 /del 重试。",
         "conv.del_done": "删除当前对话成功。不再处于对话状态，使用 /switch 序号 切换到其他对话或 /new 创建。",
         # /persona
         "persona.help": "[Persona]\n\n- 人格情景列表: `/persona list`\n- 设置人格情景: `/persona 人格`\n- 人格情景详细信息: `/persona view 人格`\n- 取消人格: `/persona unset`{inherit_line}\n\n默认人格情景: {default_persona}\n{current_label}\n\n配置人格情景请前往管理面板-扩展功能-人格\n",
@@ -212,6 +213,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "conv.rename_done": "Conversation renamed.",
         "conv.del_denied": "This is a group chat without session isolation, and you (ID {sender}) are not an admin, so you cannot delete the current conversation.",
         "conv.del_reset_done": "Conversation reset.",
+        "conv.del_cleanup_incomplete": "DeerFlow thread cleanup is incomplete. Run /del to retry.",
         "conv.del_done": "The current conversation has been deleted. You are no longer in a conversation; use /switch <index> to switch to another one or /new to create one.",
         "persona.help": "[Persona]\n\n- List personas: `/persona list`\n- Set persona: `/persona <persona>`\n- Persona details: `/persona view <persona>`\n- Clear persona: `/persona unset`{inherit_line}\n\nDefault persona: {default_persona}\n{current_label}\n\nManage personas in the WebUI under Extension -> Persona\n",
         "persona.inherit_line": "\n- Inherit the default persona: `/persona --inherit`",
