@@ -103,12 +103,17 @@ class ConversationCommands:
                 message.get_platform_id(),
             )
 
-        contexts, total_pages = await conv_mgr.get_human_readable_context(
-            umo,
-            session_curr_cid,
-            page,
-            size_per_page,
-        )
+        while True:
+            contexts, total_pages = await conv_mgr.get_human_readable_context(
+                umo, session_curr_cid, page, size_per_page
+            )
+            if total_pages == 0:
+                text = translate("conv.no_history", locale)
+                message.set_result(MessageEventResult().message(text).use_t2i(False))
+                return
+            if page <= total_pages:
+                break
+            page = total_pages
 
         parts = []
         for context in contexts:
@@ -116,14 +121,14 @@ class ConversationCommands:
                 context = context[:150] + "..."
             parts.append(f"{context}\n")
 
-        history = "".join(parts) or translate("conv.no_history", locale)
+        history = "".join(parts)
         ret = (
             translate("conv.history_header", locale)
             + f"{history}\n\n"
             + translate("conv.page", locale, page=page, total=total_pages)
-            + "\n"
-            + translate("conv.history_tip", locale)
         )
+        if total_pages > 1:
+            ret += "\n" + translate("conv.history_tip", locale)
 
         message.set_result(MessageEventResult().message(ret).use_t2i(False))
 
