@@ -31,7 +31,7 @@
 - `/switch`：切换对话
 - `/rename`：重命名当前对话
 - `/del`：删除当前对话
-- `/persona`：查看或切换 Persona（在 AstrBot `v4.30+` 下支持 `/persona --inherit` 恢复继承）
+- `/persona`：无参查看当前人格和用法；`/persona view <名称>` 查看人格详情，`/persona <名称>` 切换人格，名称可以包含空格。仅 AstrBot `v4.30+` 支持用 `/persona --inherit` 恢复继承。
 
 ## 多语言
 

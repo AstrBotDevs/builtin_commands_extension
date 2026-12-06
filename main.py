@@ -136,6 +136,6 @@ class Main(star.Star):
 
     @filter.permission_type(filter.PermissionType.ADMIN)
     @filter.command("persona")
-    async def persona(self, message: AstrMessageEvent, args: GreedyStr = "") -> None:
+    async def persona(self, message: AstrMessageEvent, args: GreedyStr) -> None:
         """查看或者切换 Persona"""
         await self.persona_c.persona(message, args)
