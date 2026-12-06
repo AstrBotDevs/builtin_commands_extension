@@ -241,8 +241,10 @@ class ConversationCommands:
         else:
             ret += translate("conv.isolation_group", locale)
 
-        ret += "\n" + translate("conv.page", locale, page=page, total=total_pages)
-        ret += translate("conv.list_tip", locale)
+        if total_pages > 0:
+            ret += "\n" + translate("conv.page", locale, page=page, total=total_pages)
+        if total_pages > 1:
+            ret += translate("conv.list_tip", locale)
 
         message.set_result(MessageEventResult().message(ret).use_t2i(False))
 
