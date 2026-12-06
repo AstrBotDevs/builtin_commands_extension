@@ -42,7 +42,7 @@ class Main(star.Star):
 
     @filter.permission_type(filter.PermissionType.ADMIN)
     @filter.command("llm")
-    async def llm(self, event: AstrMessageEvent, mode: str = "") -> None:
+    async def llm(self, event: AstrMessageEvent, mode: GreedyStr) -> None:
         """开启/关闭 LLM"""
         await self.llm_c.llm(event, mode)
 

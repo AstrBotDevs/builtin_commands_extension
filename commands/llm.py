@@ -5,7 +5,9 @@ from astrbot.api.event import AstrMessageEvent, MessageEventResult
 
 from ..i18n import get_locale, translate
 from ._compat import (
+    get_session_overrides,
     get_writable_profile_config,
+    has_session_overrides,
     save_config_compat,
     update_session_overrides,
 )
@@ -20,9 +22,16 @@ class LLMCommands:
         """开启/关闭 LLM"""
         umo = event.unified_msg_origin
         locale = await get_locale(self.context, umo)
+        mode = mode.strip()
+        if mode not in ("", "--inherit"):
+            event.set_result(
+                MessageEventResult().message(translate("llm.usage", locale))
+            )
+            return
+
         lock = self._toggle_locks.setdefault(umo, asyncio.Lock())
         async with lock:
-            if mode.strip() == "--inherit":
+            if mode == "--inherit":
                 if await update_session_overrides(
                     umo, {"provider_settings.enable": None}
                 ):
@@ -39,28 +48,31 @@ class LLMCommands:
                     )
                 return
 
-            cfg = self.context.get_config(umo=umo)
-            enable = bool(cfg.get("provider_settings", {}).get("enable", True))
-            new_enable = not enable
+            if umo and has_session_overrides():
+                overrides = await get_session_overrides(umo)
+                enable = overrides.get("provider_settings.enable")
+                if enable is None:
+                    profile_cfg = get_writable_profile_config(self.context, umo)
+                    settings = profile_cfg.get("provider_settings", {})
+                    enable = settings.get("enable", True)
+                new_enable = not enable
+                await update_session_overrides(
+                    umo, {"provider_settings.enable": new_enable}
+                )
+                reply_key = "llm.session_toggled"
+            else:
+                profile_cfg = get_writable_profile_config(self.context, umo)
+                settings = profile_cfg.setdefault("provider_settings", {})
+                new_enable = not settings.get("enable", True)
+                settings["enable"] = new_enable
+                await save_config_compat(profile_cfg)
+                reply_key = "llm.toggled"
+
             status = translate(
                 "llm.status_on" if new_enable else "llm.status_off", locale
             )
-
-            if await update_session_overrides(
-                umo, {"provider_settings.enable": new_enable}
-            ):
-                event.set_result(
-                    MessageEventResult().message(
-                        translate("llm.session_toggled", locale, status=status)
-                    ),
-                )
-                return
-
-            profile_cfg = get_writable_profile_config(self.context, umo)
-            profile_cfg.setdefault("provider_settings", {})["enable"] = new_enable
-            await save_config_compat(profile_cfg)
             event.set_result(
                 MessageEventResult().message(
-                    translate("llm.toggled", locale, status=status)
+                    translate(reply_key, locale, status=status)
                 )
             )

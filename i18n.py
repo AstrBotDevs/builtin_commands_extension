@@ -21,6 +21,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "admin.deop_done": "取消授权成功。",
         "admin.deop_missing": "此用户 ID 不在管理员名单内。",
         # /llm
+        "llm.usage": "用法：/llm 或 /llm --inherit",
         "llm.inherit_done": "已恢复继承配置文件的 LLM 开关设置。",
         "llm.inherit_unsupported": "当前 AstrBot 版本不支持会话级配置继承。",
         "llm.status_on": "开启",
@@ -149,6 +150,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "admin.deop_usage": "Usage: /deop <id> to revoke admin. Use /sid to get the ID.",
         "admin.deop_done": "Admin revoked.",
         "admin.deop_missing": "This user ID is not in the admin list.",
+        "llm.usage": "Usage: /llm or /llm --inherit",
         "llm.inherit_done": "The LLM switch now follows the profile setting again.",
         "llm.inherit_unsupported": "This AstrBot version does not support session-level config inheritance.",
         "llm.status_on": "enabled",
