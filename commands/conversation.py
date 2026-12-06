@@ -269,25 +269,26 @@ class ConversationCommands:
             message.get_platform_id(),
             persona_id=cpersona,
         )
+        cleanup_complete = True
         if agent_runner_type in THIRD_PARTY_AGENT_RUNNER_KEY:
-            await clear_third_party_agent_runner_state(
+            cleanup_complete = await clear_third_party_agent_runner_state(
                 self.context,
                 session,
                 agent_runner_type,
             )
         if session == message.unified_msg_origin:
             mark_clean_group_context(message)
-        message.set_result(
-            MessageEventResult().message(
-                translate(
-                    "conv.groupnew_done",
-                    locale,
-                    session=session,
-                    title=translate("conv.new_title", locale),
-                    cid=cid[:4],
-                ),
-            ),
+
+        reply = translate(
+            "conv.groupnew_done",
+            locale,
+            session=session,
+            title=translate("conv.new_title", locale),
+            cid=cid[:4] if cleanup_complete else cid,
         )
+        if not cleanup_complete:
+            reply += "\n" + translate("conv.groupnew_cleanup_incomplete", locale)
+        message.set_result(MessageEventResult().message(reply))
 
     async def switch_conv(
         self,
